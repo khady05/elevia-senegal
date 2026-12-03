@@ -111,7 +111,7 @@ def barres_h(s: pd.Series, couleur, titre_x, suffixe=" %", dec=1):
 
 with st.sidebar:
     st.markdown("## 🐄 ÉlevIA Sénégal")
-    st.caption("Gestion prédictive de la mortalité des ruminants")
+    st.caption("Gestion prédictive des exploitations d'élevage de ruminants")
     page = st.radio("Navigation", ["📊 Tableau de bord", "🔮 Prédiction et alerte",
                                    "💰 Simulateur de pertes", "ℹ️ À propos"],
                     label_visibility="collapsed")
@@ -177,19 +177,19 @@ if page.endswith("Tableau de bord"):
 # ---------------------------------------------------------------- Prédiction
 elif page.endswith("Prédiction et alerte"):
     hero("Prédiction et alerte",
-         "Estimez la mortalité des 12 prochains mois et le niveau de risque, "
-         "pour votre troupeau ou pour une région.")
+         "Estimez la mortalité des 12 prochains mois et le niveau de risque "
+         "de votre exploitation, ou des exploitations d'une région.")
     mode = st.radio("Que voulez-vous analyser ?",
-                    ["🐐 Mon troupeau (chiffres bruts)", "🗺️ Une région (taux moyens)"],
+                    ["🏡 Mon exploitation (chiffres de mon troupeau)", "🗺️ Exploitations d'une région (moyennes)"],
                     horizontal=True)
     c1, c2 = st.columns(2)
     region = c1.selectbox("Région", REGIONS, index=REGIONS.index("KOLDA"),
                           format_func=str.title)
     espece = c2.selectbox("Espèce", core.ESPECES, index=2)
-    troupeau = "Mon troupeau" in mode
+    troupeau = "Mon exploitation" in mode
 
     if troupeau:
-        st.caption("Saisissez les chiffres des 12 derniers mois.")
+        st.caption("Saisissez les chiffres de votre exploitation sur les 12 derniers mois.")
         a, b, c = st.columns(3)
         effectif = a.number_input("Nombre total d'animaux", 1, 5000, 30)
         femelles = b.number_input("Dont femelles", 0, 5000, 18)
@@ -251,6 +251,23 @@ elif page.endswith("Prédiction et alerte"):
                 ("Valeur à risque", f"{fmt(morts * core.PRIX_DEFAUT[espece])} FCFA",
                  "aux prix moyens du marché"),
             ])
+            section("Fiche de votre exploitation")
+            ref = panel[(panel["Région"] == region) & (panel.Espece == espece)].sort_values("Année")
+            moy = ref.iloc[-1] if len(ref) else panel[panel.Espece == espece].median(numeric_only=True)
+            lignes = [("Taille du troupeau (têtes)", "taille_moy"), ("Natalité (%)", "tx_natalite"),
+                      ("Taux d'exploitation (%)", "tx_exploitation"),
+                      ("Part en transhumance (%)", "part_transhumance"), ("Taux d'achat (%)", "tx_achat")]
+            fiche = pd.DataFrame({
+                "Indicateur": [l for l, _ in lignes] + ["Mortalité (%)"],
+                "Votre exploitation": [("–" if pd.isna(valeurs[c]) else fmt(valeurs[c], 1)) for _, c in lignes] + [f"{fmt(p, 1)} (prévue)"],
+                "Moyenne des exploitations de la région": [("–" if pd.isna(moy[c]) else fmt(moy[c], 1)) for _, c in lignes]
+                + [f"{fmt(moy['tx_mortalite'], 1)} (observée)"],
+            })
+            st.dataframe(fiche, hide_index=True, use_container_width=True)
+            st.caption(f"Comparaison avec la moyenne des exploitations de {region.title()} "
+                       f"pour les {espece.lower()}, dernière année disponible de l'EAA." if len(ref) else
+                       f"Pas de données pour les {espece.lower()} de {region.title()} : comparaison "
+                       f"avec la médiane nationale des exploitations pour cette espèce.")
 
 # ---------------------------------------------------------------- Simulateur
 elif page.endswith("Simulateur de pertes"):
@@ -288,9 +305,13 @@ else:
          "Un démonstrateur de gestion prédictive issu d'un mémoire de fin d'études.")
     st.write("ÉlevIA transforme les statistiques que l'État collecte déjà en **alertes précoces**, "
              "pour cibler la prévention là où les animaux risquent le plus de mourir.")
+    st.write("Le modèle est entraîné sur l'Enquête agricole annuelle, dont l'unité d'enquête est "
+             "l'**exploitation familiale d'élevage** (le ménage éleveur). Il peut être utilisé de deux "
+             "façons : pour **une exploitation**, à partir des chiffres de son troupeau, ou pour "
+             "**l'ensemble des exploitations d'une région**, à partir de leurs moyennes.")
     cartes([
         ("Données", "EAA 2020-2024", "DAPSA, flux et effectifs des animaux"),
-        ("Observations", "98", "région × espèce × année, 2020-2022"),
+        ("Observations", "98", "moyennes des exploitations par région, espèce et année"),
         ("Modèle", "Gradient boosting", "300 arbres, profondeur 2"),
     ])
     section("Précision du modèle")
