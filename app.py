@@ -4,12 +4,51 @@ Démonstrateur réalisé dans le cadre d'un mémoire de fin d'études.
 Données : Enquête Agricole Annuelle (DAPSA), 2020-2024.
 Lancement local : streamlit run app.py
 """
+import altair as alt
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 import core
 
 st.set_page_config(page_title="ÉlevIA Sénégal", page_icon="🐄", layout="wide")
+
+VERT, ORANGE, ROUGE, BLEU = "#2e7d32", "#ef6c00", "#c62828", "#1565c0"
+COULEURS_ESPECES = {"Bovins": "#2E6F95", "Ovins": "#D9822B", "Caprins": "#4C9A2A"}
+
+# Empêche la traduction automatique du navigateur (la page est déjà en français)
+components.html(
+    "<script>const d=window.parent.document;d.documentElement.lang='fr';"
+    "d.documentElement.setAttribute('translate','no');"
+    "d.documentElement.classList.add('notranslate');</script>", height=0)
+
+st.markdown("""
+<style>
+#MainMenu, footer {visibility: hidden;}
+.block-container {padding-top: 1.6rem; max-width: 1200px;}
+[data-testid="stSidebar"] {background: linear-gradient(180deg, #0f3d2e 0%, #1b5e43 100%);}
+[data-testid="stSidebar"] * {color: #f1f8f4 !important;}
+.hero {background: linear-gradient(120deg, #1b5e43 0%, #2e7d32 55%, #7cb342 100%);
+       border-radius: 16px; padding: 1.4rem 1.8rem; color: white; margin-bottom: 1.2rem;
+       box-shadow: 0 6px 18px rgba(27,94,67,.25);}
+.hero h1 {color: white; font-size: 1.9rem; margin: 0 0 .3rem 0;}
+.hero p {color: #e8f5e9; font-size: 1.02rem; margin: 0;}
+.carte {background: white; border: 1px solid #e3e8ee; border-radius: 14px; padding: 1rem 1.2rem;
+        box-shadow: 0 2px 8px rgba(16,24,40,.06); height: 100%;}
+.carte .titre {color: #5b6b7c; font-size: .85rem; text-transform: uppercase; letter-spacing: .04em;}
+.carte .valeur {color: #1f2d3d; font-size: 1.9rem; font-weight: 700; margin-top: .2rem;}
+.carte .note {color: #7b8a9a; font-size: .8rem;}
+.alerte {border-radius: 16px; padding: 1.3rem 1.6rem; color: white; margin: .8rem 0;
+         box-shadow: 0 6px 18px rgba(0,0,0,.15);}
+.alerte h2 {color: white; margin: 0; font-size: 1.7rem;}
+.alerte p {color: white; margin: .4rem 0 0 0; font-size: 1.05rem;}
+.section {font-size: 1.15rem; font-weight: 700; color: #1b5e43; margin: 1.4rem 0 .4rem 0;
+          border-left: 5px solid #7cb342; padding-left: .6rem;}
+div.stButton > button {background: #1b5e43; color: white; border-radius: 10px; border: 0;
+                       padding: .6rem 1.4rem; font-weight: 600;}
+div.stButton > button:hover {background: #2e7d32; color: white;}
+</style>
+""", unsafe_allow_html=True)
 
 
 @st.cache_data
@@ -26,7 +65,8 @@ def modele(panel):
 panel, ind24, eco, sim, perf22, perf24, imp = donnees()
 mod, colonnes, medianes, seuils = modele(panel)
 REGIONS = sorted(panel["Région"].unique())
-COULEURS = {"vert": "#2e7d32", "orange": "#ef6c00", "rouge": "#c62828"}
+COULEURS = {"vert": VERT, "orange": ORANGE, "rouge": ROUGE}
+ICONES = {"vert": "✅", "orange": "⚠️", "rouge": "🚨"}
 MESSAGES = {
     "vert": "Risque normal : surveillance habituelle.",
     "orange": "Risque élevé : renforcer le suivi sanitaire et vérifier la vaccination.",
@@ -38,19 +78,51 @@ def fmt(n, dec=0):
     return f"{n:,.{dec}f}".replace(",", " ").replace(".", ",")
 
 
-st.sidebar.title("ÉlevIA Sénégal")
-st.sidebar.caption("Gestion prédictive de la mortalité des ruminants")
-page = st.sidebar.radio("Navigation", ["Tableau de bord", "Prédiction et alerte",
-                                       "Simulateur de pertes", "À propos"])
-st.sidebar.divider()
-st.sidebar.caption("Données : Enquête Agricole Annuelle (DAPSA), 2020-2024. "
-                   "Démonstrateur académique : les résultats sont indicatifs.")
+def hero(titre, sous_titre):
+    st.markdown(f"<div class='hero'><h1>{titre}</h1><p>{sous_titre}</p></div>",
+                unsafe_allow_html=True)
+
+
+def section(texte):
+    st.markdown(f"<div class='section'>{texte}</div>", unsafe_allow_html=True)
+
+
+def cartes(items):
+    cols = st.columns(len(items))
+    for col, (titre, valeur, note) in zip(cols, items):
+        col.markdown(f"<div class='carte'><div class='titre'>{titre}</div>"
+                     f"<div class='valeur'>{valeur}</div><div class='note'>{note}</div></div>",
+                     unsafe_allow_html=True)
+
+
+def barres_h(s: pd.Series, couleur, titre_x, suffixe=" %", dec=1):
+    df = s.reset_index()
+    df.columns = ["libelle", "valeur"]
+    df["texte"] = df["valeur"].map(lambda v: fmt(v, dec) + suffixe)
+    base = alt.Chart(df).encode(
+        y=alt.Y("libelle:N", sort="-x", title=None, axis=alt.Axis(labelLimit=180)),
+        x=alt.X("valeur:Q", title=titre_x))
+    barres = base.mark_bar(color=couleur, cornerRadiusEnd=4).encode(
+        tooltip=[alt.Tooltip("libelle:N", title=""), alt.Tooltip("texte:N", title=titre_x)])
+    textes = base.mark_text(align="left", dx=4, color="#37474f").encode(text="texte:N")
+    st.altair_chart((barres + textes).properties(height=max(220, 28 * len(df))),
+                    use_container_width=True)
+
+
+with st.sidebar:
+    st.markdown("## 🐄 ÉlevIA Sénégal")
+    st.caption("Gestion prédictive de la mortalité des ruminants")
+    page = st.radio("Navigation", ["📊 Tableau de bord", "🔮 Prédiction et alerte",
+                                   "💰 Simulateur de pertes", "ℹ️ À propos"],
+                    label_visibility="collapsed")
+    st.divider()
+    st.caption("Données : Enquête Agricole Annuelle (DAPSA), 2020-2024.")
+    st.caption("Démonstrateur académique : les résultats sont indicatifs.")
 
 # ---------------------------------------------------------------- Tableau de bord
-if page == "Tableau de bord":
-    st.title("Tableau de bord de la performance des élevages")
-    st.write("Indicateurs moyens des exploitations familiales d'élevage, par espèce, "
-             "région et année (bovins, ovins, caprins).")
+if page.endswith("Tableau de bord"):
+    hero("Tableau de bord de l'élevage",
+         "Performance moyenne des exploitations familiales d'élevage, par espèce, région et année.")
     c1, c2 = st.columns(2)
     espece = c1.selectbox("Espèce", core.ESPECES)
     annee = c2.selectbox("Année", [2022, 2021, 2020, 2024])
@@ -61,54 +133,62 @@ if page == "Tableau de bord":
             "tx_exploitation": "Exploitation (%)"})
         st.info("2024 : la DAPSA publie des moyennes par ménage éleveur ; certaines régions "
                 "ne sont pas renseignées.")
-        nat = None
     else:
-        d = core.indicateurs_ponderes(panel[(panel.Espece == espece) & (panel.Année == annee)],
-                                      ["Région"])
-        nat = core.indicateurs_ponderes(panel[(panel.Espece == espece) & (panel.Année == annee)],
-                                        ["Espece"]).iloc[0]
+        sel = panel[(panel.Espece == espece) & (panel.Année == annee)]
+        d = core.indicateurs_ponderes(sel, ["Région"])
+        nat = core.indicateurs_ponderes(sel, ["Espece"]).iloc[0]
+        cartes([
+            ("Mortalité", f"{fmt(nat['Mortalité (%)'], 1)} %", "des animaux morts dans l'année"),
+            ("Natalité", f"{fmt(nat['Natalité (%)'], 1)} %", "naissances pour 100 femelles"),
+            ("Exploitation", f"{fmt(nat['Exploitation (%)'], 1)} %", "vendus ou abattus"),
+            ("Animaux morts", fmt(nat["morts"]), f"{espece.lower()} en {annee}"),
+        ])
 
-    if nat is not None:
-        k1, k2, k3, k4 = st.columns(4)
-        k1.metric("Mortalité", f"{fmt(nat['Mortalité (%)'], 1)} %")
-        k2.metric("Natalité", f"{fmt(nat['Natalité (%)'], 1)} %")
-        k3.metric("Taux d'exploitation", f"{fmt(nat['Exploitation (%)'], 1)} %")
-        k4.metric("Morts dans l'année", fmt(nat["morts"]))
+    section(f"Mortalité par région – {espece.lower()}, {annee}")
+    d2 = d.dropna(subset=["Mortalité (%)"]).copy()
+    d2["Région"] = d2["Région"].str.title()
+    barres_h(d2.set_index("Région")["Mortalité (%)"], ROUGE, "Mortalité (%)")
 
-    st.subheader(f"Taux de mortalité par région – {espece}, {annee}")
-    graph = d.dropna(subset=["Mortalité (%)"]).set_index("Région")["Mortalité (%)"].sort_values()
-    st.bar_chart(graph, horizontal=True, color="#c62828", y_label="Mortalité (%)")
-
-    st.subheader("Évolution nationale de la mortalité")
-    evol = core.indicateurs_ponderes(panel, ["Année", "Espece"]).pivot(
-        index="Année", columns="Espece", values="Mortalité (%)")
-    evol.index = evol.index.astype(str)
-    st.line_chart(evol, y_label="Mortalité (%)")
+    section("Évolution nationale de la mortalité")
+    evol = core.indicateurs_ponderes(panel, ["Année", "Espece"])
+    evol["Année"] = evol["Année"].astype(str)
+    ligne = alt.Chart(evol).mark_line(point=alt.OverlayMarkDef(size=70), strokeWidth=3).encode(
+        x=alt.X("Année:N", title=None),
+        y=alt.Y("Mortalité (%):Q", title="Mortalité (%)"),
+        color=alt.Color("Espece:N", title="Espèce",
+                        scale=alt.Scale(domain=list(COULEURS_ESPECES),
+                                        range=list(COULEURS_ESPECES.values()))),
+        tooltip=["Espece:N", "Année:N", alt.Tooltip("Mortalité (%):Q", format=".1f")])
+    st.altair_chart(ligne.properties(height=300), use_container_width=True)
 
     with st.expander("Voir le tableau détaillé"):
         cols = [c for c in ["Région", "Mortalité (%)", "Natalité (%)", "Exploitation (%)",
                             "Transhumance (%)"] if c in d.columns]
         st.dataframe(d[cols].round(1), hide_index=True, use_container_width=True)
 
-    st.subheader("Rentabilité de l'élevage par région (2021)")
-    e = eco[eco["type-de-producteur"] == "Tous les producteurs confondus"].copy()
-    e = e[e.region != "SENEGAL"].set_index("region")
-    e["Taux de marge (%)"] = e.tx_marge
-    st.bar_chart(e["Taux de marge (%)"].sort_values(), horizontal=True, color="#2e7d32",
-                 y_label="Taux de marge (%)")
+    section("Rentabilité de l'élevage par région (2021)")
+    e = eco[(eco["type-de-producteur"] == "Tous les producteurs confondus")
+            & (eco.region != "SENEGAL")].copy()
+    e["region"] = e["region"].str.title()
+    barres_h(e.set_index("region")["tx_marge"], VERT, "Taux de marge (%)", dec=0)
     st.caption("Source : EAA 2021, coûts et revenus agricoles (DAPSA). Le coût de la "
                "main-d'œuvre n'étant pas renseigné par région, les marges sont surestimées.")
 
 # ---------------------------------------------------------------- Prédiction
-elif page == "Prédiction et alerte":
-    st.title("Prédiction de la mortalité et niveau d'alerte")
+elif page.endswith("Prédiction et alerte"):
+    hero("Prédiction et alerte",
+         "Estimez la mortalité des 12 prochains mois et le niveau de risque, "
+         "pour votre troupeau ou pour une région.")
     mode = st.radio("Que voulez-vous analyser ?",
-                    ["Mon troupeau (chiffres bruts)", "Une région (taux moyens)"], horizontal=True)
+                    ["🐐 Mon troupeau (chiffres bruts)", "🗺️ Une région (taux moyens)"],
+                    horizontal=True)
     c1, c2 = st.columns(2)
-    region = c1.selectbox("Région", REGIONS, index=REGIONS.index("KOLDA"))
+    region = c1.selectbox("Région", REGIONS, index=REGIONS.index("KOLDA"),
+                          format_func=str.title)
     espece = c2.selectbox("Espèce", core.ESPECES, index=2)
+    troupeau = "Mon troupeau" in mode
 
-    if mode.startswith("Mon troupeau"):
+    if troupeau:
         st.caption("Saisissez les chiffres des 12 derniers mois.")
         a, b, c = st.columns(3)
         effectif = a.number_input("Nombre total d'animaux", 1, 5000, 30)
@@ -143,74 +223,87 @@ elif page == "Prédiction et alerte":
                                              float(round(defaut["tx_achat"], 1)))
         st.caption("Valeurs pré-remplies avec la dernière année disponible pour cette région.")
 
-    if st.button("Lancer la prédiction", type="primary"):
+    if st.button("Lancer la prédiction"):
         p = core.predire(mod, colonnes, medianes, region, espece, valeurs)
         niv = core.niveau_alerte(p, espece, seuils)
         st.markdown(
-            f"<div style='padding:1.2rem;border-radius:10px;background:{COULEURS[niv]};color:white'>"
-            f"<h3 style='margin:0;color:white'>Mortalité prévue : {fmt(p, 1)} %</h3>"
-            f"<p style='margin:.4rem 0 0 0;font-size:1.1rem'>Alerte {niv.upper()} – {MESSAGES[niv]}</p></div>",
+            f"<div class='alerte' style='background:{COULEURS[niv]}'>"
+            f"<h2>{ICONES[niv]} Mortalité prévue : {fmt(p, 1)} %</h2>"
+            f"<p><b>Alerte {niv.upper()}</b> – {MESSAGES[niv]}</p></div>",
             unsafe_allow_html=True)
-        st.caption(f"Seuils pour les {espece.lower()} : orange au-delà de "
-                   f"{fmt(seuils.loc[espece, 'orange'], 1)} %, rouge au-delà de "
-                   f"{fmt(seuils.loc[espece, 'rouge'], 1)} % (médiane et 3e quartile 2020-2022).")
-        if mode.startswith("Mon troupeau"):
+        o, r = seuils.loc[espece, "orange"], seuils.loc[espece, "rouge"]
+        echelle = pd.DataFrame({"debut": [0, o, r], "fin": [o, r, max(r * 1.8, p * 1.1)],
+                                "zone": ["Normal", "Élevé", "Très élevé"]})
+        jauge = alt.Chart(echelle).mark_bar(height=26).encode(
+            x=alt.X("debut:Q", title="Mortalité (%)"), x2="fin:Q",
+            color=alt.Color("zone:N", legend=None,
+                            scale=alt.Scale(domain=["Normal", "Élevé", "Très élevé"],
+                                            range=[VERT, ORANGE, ROUGE])))
+        repere = alt.Chart(pd.DataFrame({"p": [p]})).mark_rule(
+            color="#1f2d3d", strokeWidth=4).encode(x="p:Q")
+        st.altair_chart((jauge + repere).properties(height=70), use_container_width=True)
+        st.caption(f"Seuils pour les {espece.lower()} : orange au-delà de {fmt(o, 1)} %, "
+                   f"rouge au-delà de {fmt(r, 1)} % (médiane et 3e quartile 2020-2022).")
+        if troupeau:
             morts = p / 100 * effectif
-            st.write(f"Soit environ **{fmt(morts, 1)} animal(aux)** à risque sur les 12 prochains "
-                     f"mois, d'une valeur de **{fmt(morts * core.PRIX_DEFAUT[espece])} FCFA**.")
+            cartes([
+                ("Animaux à risque", fmt(morts, 1), "sur les 12 prochains mois"),
+                ("Valeur à risque", f"{fmt(morts * core.PRIX_DEFAUT[espece])} FCFA",
+                 "aux prix moyens du marché"),
+            ])
 
 # ---------------------------------------------------------------- Simulateur
-elif page == "Simulateur de pertes":
-    st.title("Simulateur : les pertes qu'un ciblage par l'IA permettrait d'éviter")
-    st.write("Les moyens de prévention (vaccination, soins) sont dirigés vers les régions et "
-             "espèces signalées par le modèle en 2022, puis comparés à un ciblage au hasard "
-             "du même nombre d'animaux.")
+elif page.endswith("Simulateur de pertes"):
+    hero("Simulateur de pertes évitables",
+         "Et si la vaccination et les soins étaient dirigés là où le modèle donne l'alerte ?")
     a, b = st.columns([1, 2])
-    reduction = a.slider("Efficacité de l'intervention (réduction des morts)", 5, 50, 20, 5) / 100
+    reduction = a.slider("Efficacité de l'intervention (% de morts en moins)",
+                         5, 50, 20, 5) / 100
     with b.expander("Modifier les prix (FCFA par tête)"):
         prix = {e: st.number_input(e, 0, 2_000_000, core.PRIX_DEFAUT[e], 500)
                 for e in ["Ovins", "Caprins", "Bovins"]}
     r = core.simuler(sim, reduction, prix)
-    k1, k2, k3 = st.columns(3)
-    k1.metric("Animaux sauvés grâce au ciblage IA", fmt(r["sauves_ia"]))
-    k2.metric("Animaux sauvés en plus qu'au hasard", fmt(r["gain"]),
-              f"+{fmt(100 * r['gain'] / r['sauves_hasard'])} %")
-    k3.metric("Valeur des pertes évitées", f"{fmt(r['valeur_ia'] / 1e9, 2)} Mds FCFA")
-    st.write(f"En ciblant **{fmt(100 * r['part_effectif_cible'])} %** du cheptel, les alertes "
-             f"couvrent **{fmt(100 * r['part_morts_couverte'])} %** des morts.")
-    comp = pd.DataFrame({"Animaux sauvés": [r["sauves_hasard"], r["sauves_ia"]]},
-                        index=["Ciblage au hasard", "Ciblage par l'IA"])
-    st.bar_chart(comp, color="#1565c0")
+    cartes([
+        ("Animaux sauvés (ciblage IA)", fmt(r["sauves_ia"]), "base : année 2022"),
+        ("Gain par rapport au hasard", f"+{fmt(r['gain'])}",
+         f"soit +{fmt(100 * r['gain'] / r['sauves_hasard'])} % d'animaux sauvés"),
+        ("Valeur des pertes évitées", f"{fmt(r['valeur_ia'] / 1e9, 2)} Mds",
+         "FCFA, ciblage par l'IA"),
+    ])
+    st.markdown(f"En ciblant **{fmt(100 * r['part_effectif_cible'])} %** du cheptel, "
+                f"les alertes couvrent **{fmt(100 * r['part_morts_couverte'])} %** des morts.")
+    section("Animaux sauvés selon la stratégie")
+    comp = pd.Series({"Ciblage au hasard": r["sauves_hasard"],
+                      "Ciblage par l'IA": r["sauves_ia"]})
+    barres_h(comp, BLEU, "Animaux sauvés", suffixe="", dec=0)
+    section("Détail par espèce")
     t = r["par_espece"].rename(columns={"evites": "Animaux sauvés", "valeur": "Valeur (FCFA)"})
-    st.dataframe(t.round(0), use_container_width=True)
-    st.caption("Prix par défaut : IPAR (2023) pour les ovins et caprins, Sow et al. (2021) pour "
-               "les bovins. Les résultats dépendent des hypothèses choisies.")
+    st.dataframe(t.apply(lambda col: col.map(fmt)), use_container_width=True)
+    st.caption("Prix par défaut : IPAR (2023) pour les ovins et caprins, Sow et al. (2021) "
+               "pour les bovins. Les résultats dépendent des hypothèses choisies.")
 
 # ---------------------------------------------------------------- À propos
 else:
-    st.title("À propos de l'application")
-    st.write(
-        "ÉlevIA Sénégal est un démonstrateur de **gestion prédictive** réalisé dans le cadre "
-        "d'un mémoire de fin d'études sur la contribution de l'intelligence artificielle à la "
-        "performance technico-économique des exploitations d'élevage au Sénégal.")
-    st.subheader("Données")
-    st.write("- Enquête Agricole Annuelle (DAPSA) : flux et effectifs des animaux 2020-2024, "
-             "coûts et revenus de l'élevage 2021.\n"
-             "- Unité d'analyse : moyenne des exploitations familiales d'une région, pour une "
-             "espèce et une année (98 observations en 2020-2022).")
-    st.subheader("Modèle")
-    st.write("Gradient boosting (300 arbres, profondeur 2), entraîné sur 2020-2022. Variables : "
-             "taille du troupeau, transhumance, natalité, taux d'exploitation, achats, espèce, région.")
+    hero("À propos d'ÉlevIA Sénégal",
+         "Un démonstrateur de gestion prédictive issu d'un mémoire de fin d'études.")
+    st.write("ÉlevIA transforme les statistiques que l'État collecte déjà en **alertes précoces**, "
+             "pour cibler la prévention là où les animaux risquent le plus de mourir.")
+    cartes([
+        ("Données", "EAA 2020-2024", "DAPSA, flux et effectifs des animaux"),
+        ("Observations", "98", "région × espèce × année, 2020-2022"),
+        ("Modèle", "Gradient boosting", "300 arbres, profondeur 2"),
+    ])
+    section("Précision du modèle")
     c1, c2 = st.columns(2)
-    p22 = perf22.rename(columns={"R2": "R²"}).round(2)
     c1.write("**Test sur 2022** (modèles entraînés sur 2020-2021)")
-    c1.dataframe(p22, hide_index=True, use_container_width=True)
-    p24 = perf24.rename(columns={"R2": "R²"}).round(2)
+    c1.dataframe(perf22.rename(columns={"R2": "R²"}).round(2), hide_index=True,
+                 use_container_width=True)
     c2.write("**Test sur 2024** (modèles entraînés sur 2020-2022)")
-    c2.dataframe(p24, hide_index=True, use_container_width=True)
-    st.subheader("Variables les plus déterminantes")
-    im = imp.rename(index=core.LABELS)["importance"].sort_values() * 100
-    st.bar_chart(im, horizontal=True, y_label="Importance relative (%)")
-    st.subheader("Limites")
+    c2.dataframe(perf24.rename(columns={"R2": "R²"}).round(2), hide_index=True,
+                 use_container_width=True)
+    section("Variables les plus déterminantes")
+    im = imp.rename(index=core.LABELS)["importance"] * 100
+    barres_h(im, BLEU, "Importance relative (%)", dec=0)
+    section("Limites")
     st.write("Les prédictions décrivent des tendances moyennes et ne remplacent pas l'avis d'un "
              "vétérinaire. Le climat et la vaccination ne sont pas encore intégrés au modèle.")
