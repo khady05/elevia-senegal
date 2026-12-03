@@ -1,0 +1,7 @@
+Spécification,Modèle,MAE,R2,Spearman
+"5 variables (transhumance, achat imputés)",Référence,5.759304225171818,-0.04358488316850018,
+"5 variables (transhumance, achat imputés)",Régression linéaire,4.456403153468006,0.44518037663452903,0.6689655172413792
+"5 variables (transhumance, achat imputés)",Gradient boosting,4.65919520204907,0.3208513249819839,0.6812807881773397
+3 variables disponibles en 2024,Référence,5.759304225171818,-0.04358488316850018,
+3 variables disponibles en 2024,Régression linéaire,4.633198869647166,0.3817705683040181,0.7049261083743841
+3 variables disponibles en 2024,Gradient boosting,4.802823961418449,0.24307628200978937,0.6773399014778324
