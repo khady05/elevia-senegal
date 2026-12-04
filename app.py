@@ -177,8 +177,8 @@ if page.endswith("Tableau de bord"):
 # ---------------------------------------------------------------- Prédiction
 elif page.endswith("Prédiction et alerte"):
     hero("Prédiction et alerte",
-         "Estimez la mortalité des 12 prochains mois et le niveau de risque "
-         "de votre exploitation, ou des exploitations d'une région.")
+         "Estimez la mortalité attendue et le niveau de risque de votre exploitation, "
+         "ou des exploitations d'une région, à partir des chiffres de l'année.")
     mode = st.radio("Que voulez-vous analyser ?",
                     ["🏡 Mon exploitation (chiffres de mon troupeau)", "🗺️ Exploitations d'une région (moyennes)"],
                     horizontal=True)
@@ -247,7 +247,7 @@ elif page.endswith("Prédiction et alerte"):
         if troupeau:
             morts = p / 100 * effectif
             cartes([
-                ("Animaux à risque", fmt(morts, 1), "sur les 12 prochains mois"),
+                ("Animaux à risque", fmt(morts, 1), "sur une année, au taux prévu"),
                 ("Valeur à risque", f"{fmt(morts * core.PRIX_DEFAUT[espece])} FCFA",
                  "aux prix moyens du marché"),
             ])
@@ -328,3 +328,10 @@ else:
     section("Limites")
     st.write("Les prédictions décrivent des tendances moyennes et ne remplacent pas l'avis d'un "
              "vétérinaire. Le climat et la vaccination ne sont pas encore intégrés au modèle.")
+    st.write("Le modèle estime la mortalité **attendue compte tenu des chiffres de l'année** "
+             "(diagnostic du risque). Pour anticiper l'année suivante, il doit être lu avec la "
+             "mortalité observée l'année précédente : avec les données disponibles, cette dernière "
+             "reste le meilleur indicateur du risque à un an.")
+    st.write("Règle d'alerte : orange au-delà de la médiane de l'espèce sur 2020-2022, rouge "
+             "au-delà du troisième quartile. C'est la même règle que celle utilisée pour évaluer "
+             "le modèle dans le mémoire.")
