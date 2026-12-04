@@ -5,8 +5,8 @@ Démonstrateur de **gestion prédictive de la mortalité des ruminants** au Sén
 L'application compte quatre pages :
 
 1. **Tableau de bord** : mortalité, natalité, taux d'exploitation et rentabilité par région, espèce et année.
-2. **Prédiction et alerte** : mortalité prévue et niveau d'alerte (vert, orange, rouge), pour un troupeau ou pour une région.
-3. **Simulateur de pertes** : animaux et FCFA sauvés grâce à un ciblage par l'IA, comparé à un ciblage au hasard.
+2. **Prédiction et alerte** : mortalité estimée et niveau d'alerte statistique (vert, orange, rouge). Le mode « Exploitations d'une région » est le mode validé ; le mode « Mon exploitation » est exploratoire (modèle appris sur des moyennes régionales).
+3. **Simulateur de pertes** : valeur théorique des pertes évitées selon un scénario, ciblage par l'IA comparé à un ciblage au hasard de même couverture.
 4. **À propos** : données, modèle, performances et limites.
 
 Données : Enquête Agricole Annuelle (DAPSA), 2020-2024. Modèle : gradient boosting (scikit-learn).
@@ -46,7 +46,40 @@ Données : Enquête Agricole Annuelle (DAPSA), 2020-2024. Modèle : gradient boo
 
 ```
 pip install -r requirements.txt
+python train.py          # entraîne le modèle et crée models/modele.joblib + models/metadata.json
 streamlit run app.py
 ```
+
+Si `models/` est absent, l'application entraîne le modèle au démarrage (même résultat).
+
+## Structure du projet
+
+```
+app.py                 interface Streamlit (4 pages)
+core.py                données, Pipeline scikit-learn, prédiction, seuils, contrôles de saisie, simulation
+train.py               entraînement et sauvegarde du modèle (joblib) avec sa fiche de traçabilité
+tests/test_core.py     tests automatiques (pytest)
+data/                  données préparées à partir de l'EAA (DAPSA)
+models/                modèle entraîné (créé par train.py, non versionné)
+requirements.txt       versions figées des bibliothèques
+render.yaml            déploiement sur Render (exécute train.py à la construction)
+```
+
+## Tests
+
+```
+pip install -r requirements-dev.txt
+python -m pytest -q
+```
+
+Les tests vérifient les formules, les contrôles de saisie, l'absence de fuite dans l'imputation, la règle stricte des seuils, la simulation (y compris la reproduction des chiffres du mémoire) et le comportement en cas de prix ou de fichier manquant.
+
+## Mettre à jour les données
+
+Remplacer les fichiers de `data/` en gardant les mêmes colonnes, relancer `python train.py` puis `python -m pytest -q`. Sur Render, un nouveau dépôt sur GitHub relance automatiquement l'entraînement.
+
+## Données personnelles
+
+L'application ne demande ni nom ni localisation précise et n'enregistre pas les chiffres saisis (ils restent dans la session du navigateur). L'hébergeur conserve des journaux techniques de connexion, sans le contenu des saisies.
 
 Puis ouvrez http://localhost:8501 dans le navigateur.

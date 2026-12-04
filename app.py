@@ -59,18 +59,20 @@ def donnees():
 
 @st.cache_resource
 def modele(panel):
-    return core.entrainer_modele(panel)
+    return core.charger_modele(panel)
 
 
 panel, ind24, eco, sim, perf22, perf24, imp = donnees()
-mod, colonnes, medianes, seuils = modele(panel)
+mod, seuils, info_modele = modele(panel)
 REGIONS = sorted(panel["Région"].unique())
 COULEURS = {"vert": VERT, "orange": ORANGE, "rouge": ROUGE}
 ICONES = {"vert": "✅", "orange": "⚠️", "rouge": "🚨"}
 MESSAGES = {
-    "vert": "Risque normal : surveillance habituelle.",
-    "orange": "Risque élevé : renforcer le suivi sanitaire et vérifier la vaccination.",
-    "rouge": "Risque très élevé : intervention préventive recommandée (vaccination, soins, alimentation).",
+    "vert": "Mortalité estimée au plus égale à la médiane historique de l'espèce : suivi habituel.",
+    "orange": "Mortalité estimée au-dessus de la médiane historique : renforcer le suivi sanitaire "
+              "et vérifier la vaccination, avec les services vétérinaires.",
+    "rouge": "Mortalité estimée au-dessus du 3e quartile historique : une action préventive est à "
+             "envisager avec les services vétérinaires (vaccination, soins, alimentation).",
 }
 
 
@@ -188,69 +190,109 @@ elif page.endswith("Prédiction et alerte"):
     espece = c2.selectbox("Espèce", core.ESPECES, index=2)
     troupeau = "Mon exploitation" in mode
 
+    imputees_region = []
     if troupeau:
-        st.caption("Saisissez les chiffres de votre exploitation sur les 12 derniers mois.")
+        st.warning("**Mode exploratoire.** Le modèle a appris sur des moyennes d'exploitations par "
+                   "région et par espèce. Il n'a pas été validé sur des exploitations individuelles : "
+                   "le résultat est une indication, pas une mesure de la mortalité de votre troupeau.")
+        st.caption("Chiffres de votre exploitation : effectif actuel, et événements des 12 derniers mois. "
+                   "Cochez « inconnu » si vous ne connaissez pas une valeur : elle sera remplacée par la "
+                   "médiane des données d'apprentissage, et signalée.")
+
+        def saisie(col, label, defaut, inconnu_possible=True):
+            v = col.number_input(label, 0, 100000, defaut)
+            if inconnu_possible and col.checkbox("inconnu", key="inc_" + label):
+                return None
+            return v
+
         a, b, c = st.columns(3)
-        effectif = a.number_input("Nombre total d'animaux", 1, 5000, 30)
-        femelles = b.number_input("Dont femelles", 0, 5000, 18)
-        naissances = c.number_input("Naissances vivantes", 0, 5000, 9)
+        effectif = a.number_input("Nombre total d'animaux (obligatoire)", 0, 100000, 30)
+        femelles = saisie(b, "Dont femelles", 18)
+        naissances = saisie(c, "Naissances vivantes (12 mois)", 9)
         a, b, c = st.columns(3)
-        ventes = a.number_input("Animaux vendus ou abattus", 0, 5000, 4)
-        transh = b.number_input("Animaux partis en transhumance", 0, 5000, 0)
-        achats = c.number_input("Animaux achetés", 0, 5000, 1)
-        valeurs = core.taux_depuis_troupeau(effectif, femelles, naissances, ventes, transh, achats)
+        ventes = saisie(a, "Vendus ou abattus (12 mois)", 4)
+        transh = saisie(b, "Partis en transhumance", 0)
+        achats = saisie(c, "Achetés (12 mois)", 1)
+        erreurs, avertissements = core.valider_troupeau(effectif, femelles, naissances, ventes, transh, achats)
+        for e in erreurs:
+            st.error(e)
+        for w in avertissements:
+            st.warning(w)
+        valeurs = (core.taux_depuis_troupeau(effectif, femelles, naissances, ventes, transh, achats)
+                   if not erreurs else None)
         if effectif > panel.taille_moy.max() * 2:
-            st.warning("Ce troupeau est bien plus grand que les moyennes régionales utilisées "
-                       "pour entraîner le modèle : la prédiction est moins fiable.")
+            st.warning("Ce troupeau est bien plus grand que les moyennes utilisées pour entraîner le "
+                       "modèle : l'estimation est encore moins fiable.")
     else:
         ref = panel[(panel["Région"] == region) & (panel.Espece == espece)].sort_values("Année")
         med_esp = panel[panel.Espece == espece].median(numeric_only=True)
-        defaut = ref.iloc[-1].fillna(med_esp) if len(ref) else med_esp
-        defaut = defaut.fillna(0)
+        derniere = ref.iloc[-1] if len(ref) else pd.Series(dtype=float)
+        defaut, imputees_region = {}, []
+        for f in core.FEATS:
+            if f in derniere and pd.notna(derniere[f]):
+                defaut[f] = float(derniere[f])
+            else:
+                defaut[f] = float(med_esp[f]); imputees_region.append(core.LABELS[f])
         a, b, c = st.columns(3)
         valeurs = {
-            "taille_moy": a.number_input("Taille moyenne du troupeau", 0.5, 500.0,
-                                         float(round(defaut["taille_moy"], 1))),
-            "tx_natalite": b.number_input("Taux de natalité (%)", 0.0, 300.0,
-                                          float(round(defaut["tx_natalite"], 1))),
+            "taille_moy": a.number_input("Taille moyenne du troupeau (têtes)", 0.5, 500.0,
+                                         round(defaut["taille_moy"], 1)),
+            "tx_natalite": b.number_input("Taux de natalité (%)", 0.0, 300.0, round(defaut["tx_natalite"], 1)),
             "tx_exploitation": c.number_input("Taux d'exploitation (%)", 0.0, 300.0,
-                                              float(round(defaut["tx_exploitation"], 1))),
+                                              round(defaut["tx_exploitation"], 1)),
         }
         a, b = st.columns(2)
         valeurs["part_transhumance"] = a.number_input("Part en transhumance (%)", 0.0, 100.0,
-                                                      float(round(defaut["part_transhumance"], 1)))
-        valeurs["tx_achat"] = b.number_input("Taux d'achat (%)", 0.0, 100.0,
-                                             float(round(defaut["tx_achat"], 1)))
-        st.caption("Valeurs pré-remplies avec la dernière année disponible pour cette région.")
+                                                      round(defaut["part_transhumance"], 1))
+        valeurs["tx_achat"] = b.number_input("Taux d'achat (%)", 0.0, 100.0, round(defaut["tx_achat"], 1))
+        annee = int(derniere["Année"]) if len(ref) else None
+        st.caption(f"Valeurs pré-remplies avec les moyennes des exploitations de la région en {annee} (EAA)."
+                   if annee else "Pas de données pour cette région et cette espèce : valeurs pré-remplies "
+                                 "avec la médiane nationale de l'espèce.")
+        if imputees_region and annee:
+            st.info("Non publiées pour cette région, complétées par la médiane de l'espèce : "
+                    + ", ".join(imputees_region) + ".")
 
-    if st.button("Lancer la prédiction"):
-        p = core.predire(mod, colonnes, medianes, region, espece, valeurs)
+    if st.button("Lancer la prédiction", disabled=valeurs is None):
+        p, imputees = core.predire(mod, region, espece, valeurs)
+        section("Valeurs réellement utilisées")
+        utilisees = pd.DataFrame({
+            "Variable": [core.LABELS[f] for f in core.FEATS],
+            "Valeur": [fmt(imputees.get(f, valeurs[f]), 1) for f in core.FEATS],
+            "Origine": ["imputée (médiane d'apprentissage)" if f in imputees else "saisie"
+                        for f in core.FEATS],
+        })
+        st.dataframe(utilisees, hide_index=True, use_container_width=True)
         niv = core.niveau_alerte(p, espece, seuils)
         st.markdown(
             f"<div class='alerte' style='background:{COULEURS[niv]}'>"
-            f"<h2>{ICONES[niv]} Mortalité prévue : {fmt(p, 1)} %</h2>"
+            f"<h2>{ICONES[niv]} Mortalité estimée par le modèle : {fmt(p, 1)} %</h2>"
             f"<p><b>Alerte {niv.upper()}</b> – {MESSAGES[niv]}</p></div>",
             unsafe_allow_html=True)
         o, r = seuils.loc[espece, "orange"], seuils.loc[espece, "rouge"]
         echelle = pd.DataFrame({"debut": [0, o, r], "fin": [o, r, max(r * 1.8, p * 1.1)],
-                                "zone": ["Normal", "Élevé", "Très élevé"]})
+                                "zone": ["≤ médiane", "> médiane", "> 3e quartile"]})
         jauge = alt.Chart(echelle).mark_bar(height=26).encode(
             x=alt.X("debut:Q", title="Mortalité (%)"), x2="fin:Q",
             color=alt.Color("zone:N", legend=None,
-                            scale=alt.Scale(domain=["Normal", "Élevé", "Très élevé"],
+                            scale=alt.Scale(domain=["≤ médiane", "> médiane", "> 3e quartile"],
                                             range=[VERT, ORANGE, ROUGE])))
         repere = alt.Chart(pd.DataFrame({"p": [p]})).mark_rule(
             color="#1f2d3d", strokeWidth=4).encode(x="p:Q")
         st.altair_chart((jauge + repere).properties(height=70), use_container_width=True)
-        st.caption(f"Seuils pour les {espece.lower()} : orange au-delà de {fmt(o, 1)} %, "
-                   f"rouge au-delà de {fmt(r, 1)} % (médiane et 3e quartile 2020-2022).")
+        st.caption(f"Seuils statistiques pour les {espece.lower()} : orange au-delà de {fmt(o, 1)} %, "
+                   f"rouge au-delà de {fmt(r, 1)} % (médiane et 3e quartile des moyennes régionales "
+                   f"2020-2022). Ce ne sont pas des normes vétérinaires officielles. Une alerte ne "
+                   f"remplace pas un diagnostic vétérinaire.")
         if troupeau:
             morts = p / 100 * effectif
             cartes([
-                ("Animaux à risque", fmt(morts, 1), "sur une année, au taux prévu"),
-                ("Valeur à risque", f"{fmt(morts * core.PRIX_DEFAUT[espece])} FCFA",
-                 "aux prix moyens du marché"),
+                ("Animaux exposés (estimation)", fmt(morts, 1), "mortalité estimée × effectif"),
+                ("Valeur exposée (estimation)", f"{fmt(morts * core.PRIX_DEFAUT[espece])} FCFA",
+                 "× prix moyen par tête"),
             ])
+            st.caption("Estimation, pas un nombre d'animaux qui mourront avec certitude. Prix par tête : "
+                       "ovin 74 500 et caprin 47 500 FCFA (IPAR, 2023), bovin 185 500 FCFA (Sow et al., 2021).")
             section("Fiche de votre exploitation")
             ref = panel[(panel["Région"] == region) & (panel.Espece == espece)].sort_values("Année")
             moy = ref.iloc[-1] if len(ref) else panel[panel.Espece == espece].median(numeric_only=True)
@@ -284,8 +326,8 @@ elif page.endswith("Simulateur de pertes"):
         ("Animaux sauvés (ciblage IA)", fmt(r["sauves_ia"]), "base : année 2022"),
         ("Gain par rapport au hasard", f"+{fmt(r['gain'])}",
          f"soit +{fmt(100 * r['gain'] / r['sauves_hasard'])} % d'animaux sauvés"),
-        ("Valeur des pertes évitées", f"{fmt(r['valeur_ia'] / 1e9, 2)} Mds",
-         "FCFA, ciblage par l'IA"),
+        ("Valeur théorique des pertes évitées", f"{fmt(r['valeur_ia'] / 1e9, 2)} Mds",
+         "FCFA, selon le scénario choisi"),
     ])
     st.markdown(f"En ciblant **{fmt(100 * r['part_effectif_cible'])} %** du cheptel, "
                 f"les alertes couvrent **{fmt(100 * r['part_morts_couverte'])} %** des morts.")
@@ -296,8 +338,11 @@ elif page.endswith("Simulateur de pertes"):
     section("Détail par espèce")
     t = r["par_espece"].rename(columns={"evites": "Animaux sauvés", "valeur": "Valeur (FCFA)"})
     st.dataframe(t.apply(lambda col: col.map(fmt)), use_container_width=True)
-    st.caption("Prix par défaut : IPAR (2023) pour les ovins et caprins, Sow et al. (2021) "
-               "pour les bovins. Les résultats dépendent des hypothèses choisies.")
+    st.caption("Scénario théorique, pas un impact observé : les coûts de l'intervention ne sont pas "
+               "déduits, et seul un pilote sur le terrain permettrait de mesurer les animaux réellement "
+               "sauvés. Le ciblage au hasard est calculé en espérance, sur la même part du cheptel, avec "
+               "la même réduction. Prix par défaut : IPAR (2023) pour les ovins et caprins, Sow et al. "
+               "(2021) pour les bovins.")
 
 # ---------------------------------------------------------------- À propos
 else:
@@ -332,6 +377,13 @@ else:
              "(diagnostic du risque). Pour anticiper l'année suivante, il doit être lu avec la "
              "mortalité observée l'année précédente : avec les données disponibles, cette dernière "
              "reste le meilleur indicateur du risque à un an.")
+    st.write(f"Modèle : {info_modele.get('origine', 'chargé depuis models/modele.joblib')}"
+             f"{', entraîné le ' + info_modele['date_entrainement'][:10] if 'date_entrainement' in info_modele else ''}"
+             f", scikit-learn {info_modele.get('sklearn')}, 98 observations 2020-2022.")
+    st.write("Données personnelles : l'application ne demande ni nom ni localisation précise, "
+             "et n'enregistre pas les chiffres saisis, qui restent dans la session du navigateur. "
+             "L'hébergeur (Render) conserve des journaux techniques de connexion, sans le contenu "
+             "des saisies.")
     st.write("Règle d'alerte : orange au-delà de la médiane de l'espèce sur 2020-2022, rouge "
              "au-delà du troisième quartile. C'est la même règle que celle utilisée pour évaluer "
              "le modèle dans le mémoire.")
